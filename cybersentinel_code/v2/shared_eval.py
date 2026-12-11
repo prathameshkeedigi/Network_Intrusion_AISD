@@ -34,10 +34,19 @@ NON_FEATURES = {
 # ---------------------------------------------------------------- data
 
 def clean_labels(df):
-    """Our attacks are all TCP; brute force targets SSH (port 22). Anything else inside an
-    attack window (e.g. mDNS UDP 5353 background noise) is relabelled normal. Returns (df, n_fixed)."""
+    """A flow keeps its attack label only if it matches that attack's transport signature.
+    udpflood is UDP (proto 17); every other attack is TCP (proto 6); bruteforce must be SSH/22.
+    Anything else inside an attack window (e.g. mDNS UDP 5353 background noise the attacker host
+    emitted) is relabelled normal. Returns (df, n_fixed).
+
+    NOTE: the old rule relabelled *every* non-TCP attack flow to normal, which silently deleted
+    the entire udpflood class. The per-label protocol map below is what keeps UDP attacks alive."""
+    proto = df["protocol"]
+    is_udp_attack = df["label"] == "udpflood"
     bad = (df["label"] != "normal") & (
-        (df["protocol"] != 6) | ((df["label"] == "bruteforce") & (df["dst_port"] != 22))
+        (is_udp_attack & (proto != 17))                                  # udpflood must be UDP
+        | (~is_udp_attack & (proto != 6))                                # all other attacks TCP
+        | ((df["label"] == "bruteforce") & (df["dst_port"] != 22))       # bruteforce is SSH/22
     )
     out = df.copy()
     out.loc[bad, "label"] = "normal"
@@ -188,7 +197,10 @@ def evaluate_model(model_name, csv_path=DEFAULT_CSV, selected_features=None,
     classes = sorted(train["label"].unique())
     Xtr, ytr = train[feats].to_numpy(float), train["label"].to_numpy()
 
-    subsets = {"round9": test[test["round"] == 9], "round10": test[test["round"] == 10], "combined": test}
+    # One subset per unseen round (each round is one unseen attack SETTING), plus combined.
+    # Dynamic so new unseen rounds (e.g. round 12, setting B) are reported without code changes.
+    subsets = {f"round{r}": test[test["round"] == r] for r in sorted(test["round"].unique())}
+    subsets["combined"] = test
     per_seed = {k: [] for k in subsets}
     incidents = {k: [] for k in subsets}
 
@@ -271,7 +283,7 @@ def main():
     # Incident view for the strongest baseline
     inc = all_results["XGBoost__selected22"]["incident_level"]
     print("\nIncident detection (XGBoost, 22 feat) per unseen round:")
-    for split in ["round9", "round10"]:
+    for split in sorted(k for k in inc if k != "combined"):
         d = inc.get(split, {})
         if d:
             print(f"  {split}: attacker_detected={d['attacker_detected']} | " +
