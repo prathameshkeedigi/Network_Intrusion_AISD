@@ -1,12 +1,31 @@
 """Core of the v2 live detector: predict -> alert -> incident. No nfstream here, so it is
 testable on Windows and reused unchanged by the live/pcap runner (detect_v2.py)."""
-import json, os, time
+import csv, json, os, time
 import numpy as np
 from xgboost import XGBClassifier
 import features_v2 as fv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NORMAL = "normal"
+
+# Hybrid behaviour-rule thresholds, RE-GROUNDED on REAL benign traffic (v5). Single source of truth;
+# behaviour_rules imports these. See behaviour_rules.py for the full derivation. Real normal reaches
+# <=45 dst ports and <=61 half-open conns per 10s; lab scan ~50+ ports, lab synflood ~168 half-open.
+SCAN_MIN_PORTS = 50
+FLOOD_MIN_HALFOPEN = 60
+FLOOD_MAX_PORTS = 3
+
+
+def rule_label(row):
+    """Per-flow behavioural rule for the LIVE hybrid: returns an attack label if a threshold fires,
+    else NORMAL. Mirrors behaviour_rules.rule_predict for a single flow; scan tested before flood."""
+    ports = row["win_dst_ports_10s"]
+    halfopen = row["win_half_open_10s"]
+    if ports >= SCAN_MIN_PORTS:
+        return "scan"
+    if halfopen >= FLOOD_MIN_HALFOPEN and ports <= FLOOD_MAX_PORTS:
+        return "synflood"
+    return NORMAL
 
 
 def load_model(models_dir=None):
@@ -71,6 +90,50 @@ class IncidentTracker:
                  "attacks": ",".join(sorted(d["labels"])), "flows": d["flows"],
                  "distinct_ports": len(d["ports"]), "victims": len(d["victims"])}
                 for ip, d in self.by_ip.items()]
+
+
+IDENT_COLS = ["src_ip", "src_port", "dst_ip", "dst_port"]
+
+
+class FlowLogger:
+    """Writes EVERY flow's full feature row + prediction to a CSV (not just alerts).
+
+    This is the v5 fix enabler: to retrain on real benign traffic we need the full 66-feature
+    row of each flow, including the ones the model (wrongly) leaves as normal. Lives here, in the
+    nfstream-free core, so the logging logic is unit-testable on Windows; detect_v2.py only wires
+    the live flow objects into it.
+
+    Output columns: identifiers + the model's feature order + pred_label, confidence, and a fixed
+    ground-truth `label` for the whole capture (e.g. 'normal' for a real benign browsing session),
+    so the CSV is directly mergeable into the training set.
+    """
+
+    def __init__(self, path, feat_order, label="normal", flush_every=50):
+        self.feat_order = list(feat_order)
+        self.label = label
+        self.flush_every = int(flush_every)
+        self.cols = IDENT_COLS + self.feat_order + ["pred_label", "confidence", "label"]
+        self.n = 0
+        self._fh = open(path, "w", newline="")
+        self._w = csv.writer(self._fh)
+        self._w.writerow(self.cols)
+
+    def log(self, feat_row, ident, pred_label, confidence):
+        """feat_row: dict with all feature values. ident: dict with src_ip/src_port/dst_ip/dst_port."""
+        line = ([ident.get(c, "") for c in IDENT_COLS]
+                + [feat_row[k] for k in self.feat_order]
+                + [pred_label, round(float(confidence), 4), self.label])
+        self._w.writerow(line)
+        self.n += 1
+        if self.n % self.flush_every == 0:
+            self._fh.flush()
+
+    def close(self):
+        try:
+            self._fh.flush()
+            self._fh.close()
+        except Exception:
+            pass
 
 
 def replay(df, model=None, feat_order=None, classes=None):

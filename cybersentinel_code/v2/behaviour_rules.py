@@ -18,13 +18,14 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 import shared_eval as se
 
-# ---- thresholds, grounded in all_flows_v3.csv per-class quantiles ----
-# normal: win_dst_ports_10s 90th pct = 2 ; scan: 10th pct = 21   -> any source hitting many ports = scan
-# normal: win_half_open_10s  = 0 always  ; synflood: 10th pct = 45 -> many half-open (SYN, no handshake) = flood
-# scan ALSO has high half_open, so test the many-ports rule FIRST.
-SCAN_MIN_PORTS   = 10    # distinct dst ports from one source in 10 s (normal maxes ~2)
-FLOOD_MIN_HALFOPEN = 20  # half-open conns from one source in 10 s to few ports (normal = 0)
-FLOOD_MAX_PORTS  = 3     # a flood hammers one/few ports; a scan sprays many
+# ---- thresholds, RE-GROUNDED on REAL benign traffic (v5), not toy lab normal ----
+# v4's thresholds (ports>=10, half_open>=20) assumed normal has ~2 ports and 0 half-open -- true only
+# for the scripted toy normal. REAL browsing fans out to many hosts and holds many half-open TCP/QUIC
+# handshakes, so those thresholds false-alarmed on 32% of real traffic. Re-measured on the real benign
+# captures (real_benign_*_flows.csv): real normal win_dst_ports_10s maxes ~45, win_half_open_10s ~61;
+# lab scan median ports ~50+, lab synflood median half_open ~168. The gap gives clean separators.
+# Single source of truth is detect_core (so the LIVE detector and this offline study agree):
+from detect_core import SCAN_MIN_PORTS, FLOOD_MIN_HALFOPEN, FLOOD_MAX_PORTS
 
 RULE_COLS = ["win_dst_ports_10s", "win_half_open_10s", "win_rst_ratio_10s", "win_flows_10s"]
 
@@ -42,6 +43,18 @@ def rule_predict(df):
     pred[is_scan]  = "scan"
     pred[is_flood] = "synflood"
     return pred
+
+
+def hybrid_predict(df, model, feat_order, classes):
+    """Hybrid labels for an already-trained model: ML per flow, overridden by a fired rule.
+    One code path for both offline evaluation and (eventually) the live detector."""
+    X = df[feat_order].to_numpy(np.float32)
+    ml = np.array([classes[int(i)] for i in model.predict_proba(X).argmax(1)])
+    r = rule_predict(df)
+    fired = r != "normal"
+    out = ml.copy()
+    out[fired] = r[fired]
+    return out
 
 
 class HybridModel:

@@ -247,9 +247,33 @@ cd cybersentinel_code/v2
 python shared_eval.py     data/flows/all_flows_v4.csv   # detection, macro-F1, per-class CI, incidents (5 seeds)
 python behaviour_rules.py data/flows/all_flows_v4.csv   # rules vs ML vs hybrid  -> results/rules_vs_ml.csv
 python reselect_v3.py                                   # feature re-selection + imbalance -> results/rigor_report.json
-python detect_v2.py <file.pcap>                         # replay the live detector on a recording (no VMs)
+python detect_v2.py <file.pcap>                         # replay the live detector (needs NFStream -> VM, NOT Windows)
 ```
 
 (The v4 dataset is built by `cybersentinel_code/attacker/run_round_v4*.sh` on the attacker VM →
 `v2/extract_v4.py` inside the victim VM → merge rounds 11/12 into v3. Shipping the CSV means the
-numbers above reproduce on Windows with no VMs.)
+three evaluation scripts above — `shared_eval.py`, `behaviour_rules.py`, `reselect_v3.py` — reproduce
+on Windows with no VMs. **`detect_v2.py` is the exception: it imports NFStream, so it runs only inside
+the VM (or any host with NFStream installed), live or on a .pcap — not on this Windows laptop.**)
+
+---
+
+## v5 update (11 Dec 2026) — specificity fixed on real traffic
+
+The first live test on **real internet traffic** exposed the gap this report's §4 warned about: the
+v4 model scored only **~19% specificity** (79% false alarms) on real browsing, because the `normal`
+class was trained on toy 2-port traffic and real HTTPS(443)/DNS(53)/QUIC were out-of-distribution.
+
+Fix (v5), driven test-first with explicit acceptance bars: retrained with **real captured benign
+traffic** in the `normal` class, and **re-grounded the hybrid rule thresholds** on that real normal.
+
+| Metric | v4 | v5 (hybrid) |
+|---|---|---|
+| Specificity on held-out real traffic | ~0.19 | **0.97** |
+| Lab attack-detection (test_unseen, no regression) | 0.986 | **0.966** |
+| Lab false-alarm (toy normal) | 0.0005 | 0.0011 |
+
+Model of record is now `models_v5` (7-class, 22 features; v4 kept in `models_v4_backup/`). The live
+detector (`detect_v2.py`) uses the hybrid. **Known limits unchanged:** verified on one held-out
+capture (same day, one machine); attacks remain one-IP, lab-generated, so real-*attack* sensitivity
+is still unproven. Full write-up: `docs/COMPONENT_STRINGS.md` §6.
