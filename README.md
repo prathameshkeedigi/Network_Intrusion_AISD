@@ -3,25 +3,43 @@
 **Team 10, AISD (AI-Assisted Software Development)**
 Bachu Venkata Siva Jaideep (01fe24bci084) · Nilaksha Nath (01fe24bci087) · Sunayana Kamath (01fe24bci073) · Prathamesh K Eedigi (01fe24bci006)
 
-This README is the **single source of truth** for the project. It tells the whole story from the start: the problem we were given, everything we studied, the first version we built, the review remarks our guide gave us, and the second version (Pipeline v2) we built to answer those remarks. Read it top to bottom once; after that, use the contents list to jump around.
+This README tells the whole story from the start: the problem we were given, everything we studied, and how the system evolved through **five versions** — including the two moments we caught our own results being fake and fixed them. Read it top to bottom once; after that, use the contents list to jump around.
 
-> **Two versions exist.** **v1** is the first prototype (22 features, one model, shown at the first review). **v2** is the upgraded pipeline built after the review (66 features, feature selection, five models, parallel live detector). Both are real and both work. The timeline in section 2 explains how we got from one to the other.
+> ### 📍 START HERE — the authoritative documents
+> This README is the **narrative history**. For the current, verified state of the project, the two
+> documents below are authoritative and take precedence wherever they differ from older text here:
+> - **[`docs/PROJECT_BIBLE.md`](docs/PROJECT_BIBLE.md)** — the complete handover: evolution, dataset,
+>   model, every result number, honest limits, and the website build spec. **Read this first if you are
+>   building the website or joining the project.**
+> - **[`docs/HONEST_REPORT.md`](docs/HONEST_REPORT.md)** — every headline number with the script that
+>   reproduces it, and the full limits list.
+>
+> **Five versions exist.** **v1** first prototype (22 features, one model, first review). **v2** upgraded
+> pipeline (66 features, selection, five models, parallel live detector). **v3** honest re-evaluation on
+> *unseen attack settings* (broke a fake 100%). **v4** seven attack classes. **v5** retrained on *real
+> internet traffic* (fixed false alarms from 79% down to 3%). The timeline in section 2 tells the story.
 
 ---
 
-## Current status (15 Nov 2026)
+## Current status (17 Dec 2026)
 
 | Part | Status |
 |---|---|
-| v1 prototype (VM lab, 22 features, XGBoost) | ✅ Done, 99.8% on an unseen session |
-| Live packets into Windows Wireshark | ✅ Working |
-| **v2 Phase 1** – 66 features + RST/FIN plugin | ✅ Done, tested |
-| **v2 Phase 2** – data collection (10,676 flows) | ✅ Done |
-| **v2 Phase 3** – EDA + feature selection (→ 22) | ✅ Done |
-| **v2 Phase 4** – 5 models + ensemble compared | ✅ Done, ship XGBoost |
-| **v2 Phase 5** – parallel live detector + window test | ✅ Done, runs live in the VM |
-| **v2 Phase 6** – docs + demo wrap-up | ⏳ In progress (this README is part of it) |
-| **Tests** | ✅ **40/40 passing** (`cybersentinel_code/v2/tests/`) |
+| v1–v2 pipeline (VM lab, 66→22 features, 5 models, parallel live detector) | ✅ Done |
+| Live packets into Windows Wireshark ("human view") | ✅ Working |
+| **v3** — honest re-evaluation on **unseen attack settings** (diagnosed + broke the fake 100%) | ✅ Done |
+| **v3** — **behaviour-rule hybrid** (rules override ML; fixes closed-port flood + unknown brute force) | ✅ Done |
+| **v4** — **7 attack classes** (added slowloris, udpflood, webattack → 37,388-flow dataset) | ✅ Done |
+| **v5** — retrained on **real internet traffic**; specificity fixed **~19% → 97%** | ✅ Done (model of record) |
+| **Dataset** | ✅ `all_flows_v4.csv` — **37,388 flows**, 7 classes, train/test-unseen split |
+| **Tests** | ✅ **43/43 passing** (`cybersentinel_code/v2/tests/`, incl. v5 acceptance gates) |
+| **Website** (live + simulation + agentic triage) | ⏳ In progress — spec in [`docs/PROJECT_BIBLE.md`](docs/PROJECT_BIBLE.md) §11–12 |
+
+> **The honest headline:** on attack settings never seen in training, the **hybrid** detects attacks at
+> **~99%** (macro-F1 **0.95**) with **~0.1%** false alarms; on **real internet traffic**, specificity is
+> **97%**. ⚠️ Real-*attack* sensitivity is still **unproven** (all attacks are lab-generated from one IP) —
+> see [Limitations](#16-limitations). Any all-1.0 number in `results/model_comparison.csv` is the **leaked
+> easy test we diagnosed**, not a result — never present it as one.
 
 ---
 
@@ -30,49 +48,62 @@ This README is the **single source of truth** for the project. It tells the whol
 You have only heard the high-level idea (attacker VM + victim VM + a private network `labnet`). This section gets you from zero to productive. The numbered sections after it are the deep reference.
 
 ### A. What already exists (so you don't redo it)
-We have a **working** intrusion-detection system, built in two versions:
-- **v1** — the first prototype: 2 VMs, 22 features, one XGBoost model, **99.8%** on an unseen session. Shown at the first review.
-- **v2** — the upgraded pipeline (after the review): **66 features → selected to 22**, **5 models + an ensemble compared**, a **parallel live detector** that names the attacker IP, **10,676 labelled flows**, **40 automated tests passing**, and live packets visible in **Windows Wireshark**.
+A **working**, honestly-evaluated intrusion-detection system, grown through five versions (section 2):
+- **v1/v2** — the VM lab, the 66→22 feature pipeline, five models compared, and a **parallel live
+  detector** that names the attacker IP, plus live packets in **Windows Wireshark**.
+- **v3** — the real breakthrough: we caught our own **100% result being fake** (the test round was a
+  near-copy of training), re-recorded with **varied, unseen attack settings**, and added a
+  **behaviour-rule hybrid** (per-source thresholds over 10 s that override the ML).
+- **v4** — **7 attack classes** (scan, synflood, bruteforce, slowloris, udpflood, webattack + normal),
+  a **37,388-flow** dataset.
+- **v5** — caught a **second** fake result (79% false alarms on *real* internet traffic), retrained the
+  `normal` class on **real browsing** and re-grounded the thresholds → specificity **97%**.
 
-So the lab, the data, the features and a strong baseline are **done**. Your job is not to rebuild this — it is to try a **different methodology** and compare.
+So the lab, the data, the features, the model and the honest evaluation are **done**. **Full detail:
+[`docs/PROJECT_BIBLE.md`](docs/PROJECT_BIBLE.md).**
 
-### B. What YOU need to do
-Our guide gave us research papers and asked each of us to implement a **different methodology**, then present a **comparative analysis**. The papers are read, converted and grouped in **`research_md/`** — start with **`research_md/GROUPING_ANALYSIS.md`** (it explains the grouping, the mindset this project needs, and a suggested split). The proposed assignment:
+### B. What YOU need to do (the current task: the website)
+Build the **CyberSentinel website** — live detection + a simulation/replay mode + the honest-story
+dashboard + an **agentic-AI triage** layer. **The complete build spec, architecture, alert contract and
+open decisions are in [`docs/PROJECT_BIBLE.md`](docs/PROJECT_BIBLE.md) §10–§13 — read it before writing
+any code, and make no silent decisions.** You do **not** need the VM to build it (see D).
 
-| Member | Track (folder in `research_md/`) | Builds |
-|---|---|---|
-| 1 | **G4 — Feature eng. + imbalance** | SMOTE/oversampling + feature selection + PCA with tree models (extends our XGBoost) |
-| 2 | **G2 — Sequence / attention DL** | an LSTM **or** a small Transformer |
-| 3 | **G3 — Hybrid / ensemble** | stack XGBoost + an LSTM/autoencoder |
-| 4 | **G5 — Explainable AI** | wrap the best model with SHAP + a 2-stage filter |
-
-Everyone reads **G0 (surveys)** first and uses **G1 (comparative benchmarks)** as the template for the comparison. **All four train on the SAME dataset and report the SAME metrics** (below), so the comparison is fair.
+> *(Historical: an earlier phase split the team across research-paper methodology tracks —
+> G2 sequence DL, G3 hybrid/ensemble, G4 feature-eng/imbalance, G5 explainable AI — see
+> `research_md/GROUPING_ANALYSIS.md`. The project has since consolidated around the hybrid + v5 system
+> above; those tracks are background, not the current task.)*
 
 ### C. The dataset — use THESE exact CSVs (do not make your own)
 ```
-cybersentinel_code/v2/data/flows/all_flows.csv      ← 10,676 flows, use this
-cybersentinel_code/v2/data/flows/round3..6.csv      ← the same data, per recording round
+cybersentinel_code/v2/data/flows/all_flows_v4.csv          ← MASTER: 37,388 flows, 7 classes, use this
+cybersentinel_code/v2/data/flows/real_benign_holdout_flows.csv ← real internet traffic (specificity test)
 ```
-- **74 columns** = `round` + 6 "envelope" columns + **66 feature columns** + `label`.
-- **Envelope (metadata, NEVER use as model input):** `src_ip, src_port, dst_ip, dst_port, bidirectional_first_seen_ms, bidirectional_last_seen_ms`. These are for labelling and for showing the attacker IP — feeding them to the model would let it cheat on addresses.
-- **Label counts:** normal 1,464 · scan 4,008 · synflood 5,071 · bruteforce 133 (brute force is the hard minority class — use class weights).
-- **Agreed split (use this so results are comparable):** train on **rounds 3, 4, 5**; test on **round 6**.
-- The 22 features our baseline selected are listed in `cybersentinel_code/v2/models/best_meta.json`.
-- **Report for every model:** accuracy, macro-F1, per-class recall, false-alarm rate on normal, and **single-flow prediction time (ms)** — speed matters for a live IDS.
+- **78 columns** = `split`, `setting`, `label`, `label_original`, `is_duplicate` + 6 "envelope" columns + **66 feature columns**.
+- **Envelope (metadata, NEVER use as model input):** `src_ip, src_port, dst_ip, dst_port, bidirectional_first_seen_ms, bidirectional_last_seen_ms` — for labelling and for showing the attacker IP only; feeding them to the model lets it cheat on addresses.
+- **Classes (train, de-duplicated):** normal 15,419 · synflood 3,067 · scan 2,850 · bruteforce 294 · slowloris 150 · udpflood 50 · webattack 10. (webattack & bruteforce are tiny → wide error bars.)
+- **⚠️ Use the HONEST split — not rounds.** Train on rows where `split == "train"` **with `is_duplicate == False`**; test **only** on `split == "test_unseen"` (attack settings never seen in training). **Do NOT** use the old "train rounds 3,4,5 / test round 6" split — that is the *leaked easy test* that produced the fake 100% (section 12.1).
+- The 22 shipped features are in `cybersentinel_code/v2/models/best_meta.json` (v5 model of record).
+- **Report for every model:** attack-detection recall, type macro-F1, per-class recall (with confidence intervals), false-alarm rate on normal, and **single-flow prediction time (ms)**.
 
 Load it like this:
 ```python
-import pandas as pd
-from cybersentinel_code.v2 import features_v2 as fv   # or copy FEATURES/ENVELOPE lists
-df = pd.read_csv("cybersentinel_code/v2/data/flows/all_flows.csv")
-X = df[fv.FEATURES]           # the 66 features (no IPs/ports/time)
-y = df["label"]
-train = df[df["round"].isin([3,4,5])]; test = df[df["round"]==6]
+import pandas as pd, features_v2 as fv            # run from cybersentinel_code/v2/
+df = pd.read_csv("data/flows/all_flows_v4.csv")
+feats = [c for c in fv.FEATURES if c in df.columns]
+train = df[(df["split"] == "train") & (~df["is_duplicate"])]
+test  = df[df["split"] == "test_unseen"]           # unseen attack settings
+X_tr, y_tr = train[feats], train["label"]
+X_te, y_te = test[feats],  test["label"]
 ```
 
 ### D. Do you need the VMs?
-- **For the ML/DL work: NO.** The data is already captured. Just use `all_flows.csv` on your own laptop (Windows or Linux) with Python + scikit-learn/XGBoost/PyTorch. This is the fastest way to start.
-- **Only if you want to capture NEW traffic** do you need the lab (section 18). It runs on **VirtualBox or VMware** with **Linux Mint**. Two VMs on a private network; details in sections 8 and 18.
+- **For the website and all ML work: NO.** Everything is in the repo — the trained model
+  (`cybersentinel_code/v2/models/`), all flow CSVs, and the **NFStream-free core** (`detect_core.py`,
+  `features_v2.py`) that runs on plain Windows. `detect_core.replay(df)` replays a CSV through the exact
+  live predict→alert→incident path, so the whole website (including a real-time "fake-live" feed) is
+  built and tested without a VM. See [`docs/PROJECT_BIBLE.md`](docs/PROJECT_BIBLE.md) §10–§11.
+- **Only the live packet *capture*** (`detect_v2.py`, which imports NFStream) needs the Mint VM — used
+  only at the final live demo, on Prathamesh's machine. Lab rebuild in section 18.
 
 ### E. How we actually drive the VMs (the trouble we hit, and the fix)
 This saved us hours — do it from the start.
@@ -120,13 +151,13 @@ This saved us hours — do it from the start.
 
 ## 1. The project in one paragraph
 
-CyberSentinel AI watches network traffic **live** and decides, for every conversation between two computers, whether it is **normal** or one of three **attacks** (port scan, password guessing, SYN flood). Instead of training on a downloaded dataset, we built a **safe lab of two virtual machines** on one laptop, created our **own labelled traffic** in it, and trained a machine-learning model. The same code records the training data and runs live, so the model sees the same kind of data in both. The live detector prints an alert naming the **attacker's IP address**, the attack type, the confidence, how long prediction took, and how long after the attack the alert appeared.
+CyberSentinel AI watches network traffic **live** and decides, for every conversation between two computers, whether it is **normal** or one of **six attack families** (port scan, SYN flood, SSH brute force, UDP flood, slowloris slow-DoS, web/app attack). Instead of training on a downloaded dataset, we built a **safe lab of two virtual machines** on one laptop, created our **own labelled traffic** in it, and trained a machine-learning model — a **hybrid of XGBoost and behaviour-threshold rules**, the way real IDS (Snort/Suricata/Zeek) work. The same code records the training data and runs live. The live detector prints an alert naming the **attacker's IP address**, the attack type, the confidence, how long prediction took, and how long after the attack the alert appeared. Crucially, we tested it on **attack settings never seen in training** and on **real internet traffic**, and we are honest about where it is strong (detection, real-traffic specificity) and where it is unproven (sensitivity to *real* attacks).
 
 ---
 
 ## 2. Complete timeline (how the project evolved)
 
-This is the full story, in order. Exact session notes are in `Claude_sessions.md` at the repo root.
+This is the full story, in order. The authoritative narrative is in `docs/HONEST_REPORT.md`, and the complete context hand-off in `docs/PROJECT_BIBLE.md`.
 
 | # | Stage | What happened |
 |---|---|---|
@@ -139,7 +170,12 @@ This is the full story, in order. Exact session notes are in `Claude_sessions.md
 | 7 | **Live Wireshark** | We made the private-network packets appear **live in Windows Wireshark** by streaming them over SSH (`dumpcap … \| Wireshark -k -i -`). This is the "human view" that sits next to the detector's "machine view". |
 | 8 | **v2 analysis** | We compared our approach with a teammate's separate "loopback + Scapy" plan (`TEAMMATE_CLAUDE_PROMPT.md`) and decided to keep **labnet + NFStream** (a real, separate attacker IP; a faster C capture engine). We designed **Pipeline v2** to answer every remark (`PIPELINE_V2.md`). |
 | 9 | **Pipeline v2 built (14 Nov)** | Six phases, each built **test-first (TDD)**: features → data (10,676 flows) → EDA + selection → five models → parallel live detector → docs. Details in section 11. |
-| 10 | **Now (15 Nov)** | Phases 1–5 done and verified; Phase 6 (this README, updated slides, demo script) in progress. |
+| 10 | **The "fake 100%" reckoning (14–15 Nov)** | We stopped trusting the near-perfect scores and stress-tested them. Shuffled-labels gave ~38% (chance — so **no data leak**), but a round-classifier could tell test from train at AUC only 0.62, and a 1-nearest-neighbour lookup hit 100%. **Root cause (Fishbone + Pareto + 5-Whys): we ran the *same attack commands* every round, so the test set was nearly a copy of the training set.** The 99.8% was memorisation, not detection. See `docs/HONEST_REPORT.md`. |
+| 11 | **v3 — unseen settings** | We re-ran attacks with **different tools, rates, ports and durations** and split train/test so the test settings were **never seen in training**. Scores fell to honest levels and two failures appeared: a closed-port flood looked like a scan, and an unknown brute force was missed — because the distinguishing information **isn't in a single flow**. |
+| 12 | **Behaviour-rule hybrid** | Fix inspired by how real IDS (Snort/Suricata/Zeek) work: per-source **behaviour thresholds over a 10 s window** (ports touched, half-open connections) **override** the ML when a clear attack pattern is present. This fixed both twin failures. Honest result (`results/rules_vs_ml.csv`): **Hybrid macro-F1 0.948, detection 0.989, false-alarm 0.001** vs ML-only 0.797 / 0.941 and rules-only 0.412 / 0.802. |
+| 13 | **v4 — 7 classes** | Expanded from 3 to **7 classes** (normal, scan, synflood, bruteforce, slowloris, udpflood, webattack), dataset `all_flows_v4.csv` = **37,388 flows**. Added slowloris and web/app attacks per the review remarks. Honest caveat recorded: a couple of attack types still memorise (nearest-neighbour distance ≈ 0). |
+| 14 | **v5 — real-traffic specificity (model of record)** | On **real internet browsing** (not lab normal) the model cried wolf: specificity was only **~19%**. We retrained normal traffic on real browsing captures and re-grounded the thresholds. Specificity rose to **~97%** with lab detection **0.966**. This is the current model. Real-*attack* sensitivity on the public internet is still **unproven** (we only attack our own lab — section 16). |
+| 15 | **Now (17 Dec 2026)** | v5 is the model of record; repo clean and pushed. Current task: a **live website** (user sends live packets → reflected in terminal *and* UI), a separate **recorded-flows / simulation page**, and **Agentic AI** alert triage with human-in-the-loop guardrails. Full context for the build is in `docs/PROJECT_BIBLE.md`. |
 
 ---
 
@@ -159,15 +195,20 @@ This is the full story, in order. Exact session notes are in `Claude_sessions.md
 | **NAT** | VirtualBox sends a VM's internet traffic out using the laptop's address. Used only to install software and to log in from Windows. **No attack ever uses NAT.** |
 | **Internal Network (`labnet`)** | A private network VirtualBox creates **only inside the laptop** — a virtual cable between our two VMs and nothing else. All attacks happen here, so they can never reach the hostel, college or internet. |
 
-### The three attacks, in plain words
+### The attacks, in plain words
+
+v1 started with the first three. v4/v5 added the last three, for **six attack families** in total.
 
 | Attack | Analogy | In packets | Tool |
 |---|---|---|---|
 | **Port scan** | Trying every door handle to see which open. Reconnaissance. | SYN to many ports in under a second; closed ports reply RST. | `nmap` |
 | **Brute force** | Trying key after key in the SSH door. | Many SSH connections, each trying a few passwords for user `victim`. | `hydra` |
 | **SYN flood** | Calling a restaurant 100×/second and hanging up; real customers can't get through. Denial of service. | ~100 SYN packets/second to port 80, never completing the handshake. | `hping3` |
+| **UDP flood** | Shouting junk at a door that no one is answering, so fast real callers can't get a word in. | High-rate UDP packets to the victim; no handshake at all. | `hping3 --udp` |
+| **Slowloris** | Holding every phone line open by speaking one word very slowly, so no line is ever free. Slow DoS. | Many half-open HTTP connections, each sending partial headers very slowly. | `slowloris` |
+| **Web / app attack** | Rattling the web app itself — odd URLs, injection-style requests. | HTTP requests with suspicious paths/payloads to port 80. | scripted HTTP |
 
-**Normal traffic** = legitimate use: opening web pages and logging in over SSH with the **correct** password, running harmless commands, with random 1–3 s pauses like a real person.
+**Normal traffic** = legitimate use: opening web pages and logging in over SSH with the **correct** password, running harmless commands, with random 1–3 s pauses like a real person. In **v5** we added **real internet browsing** captures to `normal`, so the model stops treating ordinary web use as an attack (section 2, stage 14).
 
 ---
 
@@ -287,7 +328,7 @@ Plus our own main question: **how to legally create attack packets** → only in
 
 ## 11. Version 2 (Pipeline v2: answering the remarks)
 
-Full design and verified results: **`AISD_Project/docs/PIPELINE_V2.md`**. Code: **`cybersentinel_code/v2/`** (13 Python files, 40 tests). Built in six phases, each **test-first (TDD)**: write the tests, watch them fail, write the code until they pass, then verify on real data.
+Full v2 design: **`docs/PIPELINE_V2.md`**. Code: **`cybersentinel_code/v2/`** (now 19 Python files, 43 tests — this section describes the v2 state at the time). Built in six phases, each **test-first (TDD)**: write the tests, watch them fail, write the code until they pass, then verify on real data.
 
 ### How each remark is answered
 | Remark | v2 answer |
@@ -327,12 +368,32 @@ Full design and verified results: **`AISD_Project/docs/PIPELINE_V2.md`**. Code: 
 
 ## 12. Results
 
-### 12.1 v1 (first review)
+> **Read 12.0 first.** The near-100% scores in 12.1–12.4 are **history** — they came from testing on attack settings we had already trained on, so the test set nearly repeated training. They are kept here because the project's whole credibility rests on having *found and fixed* that. The honest, current numbers are in **12.5 (hybrid)** and **12.6 (v5 real traffic)**.
+
+### 12.0 Honest headline (current — the numbers to quote)
+| Metric | Value | Source |
+|---|---|---|
+| Hybrid (ML + behaviour rules) **macro-F1** | **0.948** | `results/rules_vs_ml.csv` |
+| Hybrid **detection rate** (attack caught) | **0.989** | `results/rules_vs_ml.csv` |
+| Hybrid **false-alarm rate** | **0.001** | `results/rules_vs_ml.csv` |
+| ML-only macro-F1 / detection | 0.797 / 0.941 | `results/rules_vs_ml.csv` |
+| Rules-only macro-F1 / detection | 0.412 / 0.802 | `results/rules_vs_ml.csv` |
+| **v5 specificity on real internet browsing** | **0.97** (up from ~0.19) | v5 retrain |
+| v5 lab detection | 0.966 | v5 retrain |
+| Dataset | `all_flows_v4.csv` = **37,388 flows, 7 classes** | repo |
+| Tests | **43** passing | `tests/` |
+
+> **⚠️ `results/model_comparison.csv` is a trap.** Every model in it scores **1.0**. That is the *leaked* easy split (test ≈ train), not real performance. Do **not** quote it as the result — it is kept only to document the mistake. Quote 12.0 instead.
+
+The hybrid beats ML-alone because two attack patterns (a closed-port flood that looks like a scan; an unknown brute force) **are not distinguishable from a single flow** — only a per-source behaviour window over 10 s separates them. This is the project's core finding.
+
+### 12.1 v1 (first review) — *history, the "fake 100%"*
 - Dataset: round 1 + round 2 + extra normal (~2,300 flows/round).
 - **Accuracy 99.8%** (2,327 / 2,331) on the unseen round 2. 3 normal logins flagged as brute force; 1 scan flow missed of 1,002.
 - Live: all three attacks alerted correctly; ~60 ms/flow in the VM.
 
-### 12.2 v2 model comparison (test = held-out round 6, 2,735 flows)
+### 12.2 v2 model comparison — *history (this is the leaked split; see the ⚠️ above)*
+Test = held-out round 6, 2,735 flows:
 | Model | Macro-F1 | Attack recall | False alarm | Speed/flow |
 |---|---|---|---|---|
 | Logistic Regression | 0.996 | 1.00 | 0.22% | 0.40 ms |
@@ -364,6 +425,22 @@ Re-reading the pcaps with different idle timeouts (behaviour window fixed at 10 
 - **~7.5 ms/flow** in the VM (vs 0.67 ms on the Windows host). Parallel workers lost no flows during the SYN flood.
 - Alert example: `[ALERT] SCAN from 10.10.10.1 -> 10.10.10.2:443 | conf 0.999 | predict 7ms | delay 0.24s`.
 
+### 12.5 v3 + hybrid (the honest result) — `results/rules_vs_ml.csv`, `results/shared_eval.json`
+Once the test used **attack settings never seen in training**, ML-alone dropped to macro-F1 **0.797** and exposed two failures: a closed-port flood classified as a scan, and an unknown brute force missed. Adding **per-source behaviour thresholds over a 10 s window** (ports touched, half-open connections) that override the ML fixed both.
+
+| Approach | Macro-F1 | Detection | False alarm |
+|---|---|---|---|
+| Rules only | 0.412 | 0.802 | — |
+| ML only | 0.797 | 0.941 | — |
+| **Hybrid (shipped)** | **0.948** | **0.989** | **0.001** |
+
+Validated across **5 seeds** with Wilson confidence intervals (`results/shared_eval.json`).
+
+### 12.6 v4 / v5 (7 classes + real-traffic specificity) — model of record
+- **v4:** 7 classes (normal, scan, synflood, bruteforce, slowloris, udpflood, webattack), `all_flows_v4.csv` = **37,388 flows**. Honest caveat: a couple of attack types still memorise (nearest-neighbour distance ≈ 0) — recorded, not hidden.
+- **v5:** on **real internet browsing**, v4 raised false alarms everywhere — specificity ~**0.19**. Retraining `normal` on real browsing captures (`real_benign_train_flows.csv` 4,972 flows; holdout `real_benign_holdout_flows.csv` 2,300) and re-grounding the thresholds lifted specificity to **0.97**, with lab detection **0.966**. This is the current model (`models/best_xgb.json` + `best_meta.json`, 22 features).
+- **Still unproven:** real-*attack* sensitivity on the public internet. We only attack our own lab (section 5.5 legal limits), so we have never measured how well it catches a *real* attack in the wild. Section 16.
+
 ---
 
 ## 13. How to run everything
@@ -388,11 +465,14 @@ Terminals: **T1** attacker (`ssh -p 2223`), **T2** Wireshark (Windows cmd), **T3
 
 ### 13.2 Re-run the v2 analysis on Windows (no VM)
 ```
-cd AISD_Project\cybersentinel_code\v2
-python -m pytest -q            # 40 tests
+cd cybersentinel_code\v2
+python -m pytest -q            # 43 tests
 python run_phase3.py          # EDA + feature selection -> results/
-python train_models.py        # 5 models + ensemble -> results/model_comparison.csv
+python train_models.py        # 5 models + ensemble -> results/model_comparison.csv (the LEAKED split — see 12.0 ⚠️)
+python behaviour_rules.py     # the HONEST hybrid vs ML vs rules comparison -> results/rules_vs_ml.csv
+python shared_eval.py         # 5-seed eval + Wilson CIs -> results/shared_eval.json
 ```
+> Replaying alerts with **no VM** (what a teammate building the website does): use `detect_core.replay(df)` on any saved flow CSV — see `docs/PROJECT_BIBLE.md` §11.
 
 ### 13.3 Record a new round in the VM
 T3 (Mint): `dumpcap -i enp0s8 -w ~/cybersentinel/data/pcap/roundN.pcap`
@@ -414,20 +494,28 @@ T3: Ctrl+C, then `~/nids-env/bin/python ~/cybersentinel/v2/extract_flows.py N`.
 | `check_nfstream.py` | (VM) checks our feature names against the real NFStream. |
 | `select_features.py`, `run_phase3.py` | EDA + feature selection (constant → correlated → mutual information → F1-vs-k). |
 | `train_lib.py`, `train_models.py` | Train and compare 5 models + ensemble; unknown-attack test; speed; best model. |
-| `detect_core.py` | Predict → alert → incident logic (testable, no NFStream). |
-| `detect_v2.py` | (VM) the parallel live/pcap detector. |
+| `detect_core.py` | Predict → alert → incident logic (testable, **no NFStream**). Has `replay(df)` — how the website runs with no VM. |
+| `detect_v2.py` | (VM) the parallel live/pcap detector; applies the behaviour-rule override. |
+| `behaviour_rules.py` | The per-source 10-s behaviour thresholds + the **honest** hybrid-vs-ML-vs-rules comparison → `results/rules_vs_ml.csv`. |
+| `reselect_v3.py`, `eval_unseen.py` | v3 unseen-settings re-selection and evaluation. |
+| `extract_v4.py`, `build_v5.py` | Build the v4 7-class dataset and the v5 real-traffic retrain. |
+| `shared_eval.py` | 5-seed evaluation with Wilson confidence intervals → `results/shared_eval.json`. |
 | `window_sensitivity.py` | (VM) the window-size test. |
 | `make_eda_report.py` | Builds the ydata-profiling HTML report. |
-| `tests/` | 40 tests: `test_features_v2.py`, `test_dataset.py`, `test_select.py`, `test_train.py`, `test_detect.py`. |
-| `results/` | `model_comparison.csv`, `selected_features.json`, `unknown_attack_test.json`, `confusion_best.png`, `eda_report.html`, `eda/` plots, and live `alerts.csv` / `incidents.csv`. |
-| `models/` | `best_xgb.json`, `best_meta.json` (the shipped model + its 22 features). |
-| `data/flows/` | `round3.csv … round6.csv` (the 10,676-flow dataset). |
+| `tests/` | **43 tests**: `test_features_v2.py`, `test_dataset.py`, `test_select.py`, `test_train.py`, `test_detect.py`, `test_flowlog.py`, `test_v5_acceptance.py`. |
+| `results/` | **Honest:** `rules_vs_ml.csv`, `shared_eval.json`, `unseen_eval.{csv,json}`, `rigor_report.json`, `confusion_unseen.png`. **Trap (leaked split — see 12.0 ⚠️):** `model_comparison.csv`. Plus `selected_features*.json`, `unknown_attack_test.json`, `confusion_best.png`, `eda/` plots, live `alerts.csv` / `incidents.csv`. |
+| `models/` | `best_xgb.json`, `best_meta.json` (the shipped v5 model + its 22 features and 7 classes). |
+| `data/flows/` | `all_flows_v4.csv` (**37,388 flows, 7 classes — the dataset of record**), `all_flows_v3.csv`, `all_flows_clean.csv`, `all_flows.csv`, `real_benign_train_flows.csv` (4,972), `real_benign_holdout_flows.csv` (2,300), and raw `round3.csv … round10.csv`. |
 
 ### 14.2 v1 code (`cybersentinel_code/`)
 `capture.py`, `features.py`, `train.py`, `detect.py`, and `attacker/run_round.sh`, `attacker/run_normal.sh`. In the VM, v2 also uses `attacker/innocent.sh`.
 
-### 14.3 Documents (`AISD_Project/`)
-`docs/PIPELINE_V2.md` (v2 design + verified results), `docs/TEAMMATE_CLAUDE_PROMPT.md` (the review remarks), `presentation/` (slides, `DEMO_COMMANDS_V2.md`, `pipeline_v2.png`, script, labs, SRS), `docs/CyberSentinel_AI_Synopsis_Justified.docx` (original synopsis), `research_md/` (the IDS papers grouped by methodology, see `research_md/GROUPING_ANALYSIS.md`), and `Claude_sessions.md` at the repo root (session log).
+### 14.3 Documents (`docs/` at the repo root)
+- **`docs/PROJECT_BIBLE.md`** — the complete context hand-off (evolution, every dataset/results CSV, architecture, website scope, agentic-AI spec, VM constraint). **Start here for the website build.**
+- **`docs/HONEST_REPORT.md`** — the authoritative narrative of the fake-100% diagnosis and every fix, plus the v5 update.
+- `docs/PIPELINE_V2.md` (v2 design), `docs/TEAMMATE_CLAUDE_PROMPT.md` (the review remarks), `docs/COMPONENT_STRINGS.md`, `docs/CyberSentinel_AI_Synopsis_Justified.docx` (original synopsis), `docs/IDS_ML_DL_Literature_Survey.docx`.
+- `presentation/` (slides, `DEMO_COMMANDS_V2.md`, `pipeline_v2.png`, script, labs, SRS) and `research_md/` (the IDS papers by methodology, see `research_md/GROUPING_ANALYSIS.md`).
+- *(The full session-by-session log `Claude_sessions.md` lives in the local workspace, not this repo; its story is distilled into `docs/HONEST_REPORT.md` and `docs/PROJECT_BIBLE.md`.)*
 
 ---
 
@@ -448,31 +536,38 @@ T3: Ctrl+C, then `~/nids-env/bin/python ~/cybersentinel/v2/extract_flows.py N`.
 
 ---
 
-## 16. Limitations
+## 16. Limitations (current, v5 — stated openly)
 
-- **Near-100% is a lab result.** All rounds share the same attack settings, so the test round nearly repeats training. Real-world accuracy will be lower.
-- **Brute force is the weak class** (133 flows). It is caught every time but with lower confidence (0.78–0.99). More brute-force data would firm it up.
-- Prediction is ~7.5 ms/flow in the slow VM (0.67 ms on the host).
-- The labelling rule assumes a fixed attacker IP and VM clocks within 5 s. A **spoofed** source IP (`hping3 --rand-source`) cannot be traced by any packet-based system — we state this openly.
-- Only three attack types; no blocking; text + CSV output (no dashboard yet).
+- **Real-attack sensitivity is UNPROVEN.** We only ever attack our own lab (section 5.5 legal limits), so we have measured detection on *lab* attacks (0.966) but never on a *real* attack on the public internet. We do not claim real-world sensitivity.
+- **A couple of attack types still memorise** (v4): nearest-neighbour distance ≈ 0 for some udpflood/synflood flows, so those scores flatter the model. Recorded honestly, not hidden.
+- **Specificity was the big weakness** before v5 (~0.19 on real browsing). v5 fixes it to ~0.97, but that holds for the kinds of real traffic we captured; unusual legitimate traffic could still raise false alarms.
+- A **spoofed** source IP (`hping3 --rand-source`) cannot be traced by any packet-based system — the alert names the wrong attacker. We state this openly.
+- Prediction is ~7.5 ms/flow in the slow VM (0.67 ms on the host). The labelling rule assumes a fixed attacker IP and VM clocks within 5 s.
+- **No blocking / no automated response** — the system detects and alerts only. The planned **agentic-AI triage** keeps a human in the loop by design (approve before any action); it never takes destructive action itself.
+- NFStream (the capture engine) runs **only in the Linux VM**, not on Windows — the one hard constraint for live capture. The website dev/demo works without a VM via replay (`detect_core.replay`).
 
 ---
 
 ## 17. Next steps
 
-1. **Vary attack settings per round** and re-test, so the test set is a genuinely harder, novel session (the biggest honest improvement).
-2. Add more attacks (slow DoS / slowloris, web attacks).
-3. Run the detector on real browsing traffic to measure false alarms.
+**Done since the first review** (kept here to show the arc):
+- ✅ Varied attack settings and tested on **unseen settings** (v3) — the biggest honest improvement.
+- ✅ Added more attacks: **slowloris, UDP flood, web/app attacks** (v4, 7 classes).
+- ✅ Ran on **real browsing traffic** and fixed the false alarms (v5, specificity 0.19 → 0.97).
+- ✅ Behaviour-rule **hybrid** (the Suricata-style per-source thresholds) — macro-F1 0.948.
+
+**In progress / planned:**
+1. **Live website** — user sends live packets → reflected in the terminal *and* the UI; a separate **recorded-flows / simulation page**; covers both sensitivity and specificity. (Current task — see `docs/PROJECT_BIBLE.md` §11.)
+2. **Agentic AI alert triage** — a tool-calling agent (get_incident / query_flows / explain_flow) that proposes a severity and recommendation, with a **human approve** button and guardrails (no destructive actions, grounded-only, graceful no-API-key fallback). Required for the presentation.
+3. **Measure real-attack sensitivity** safely (the open honest gap) — e.g. authorised red-team traffic into the lab from more varied sources.
 4. Explain each alert with **SHAP** (which features caused it).
-5. A simple **Streamlit dashboard** (live alert feed + attacker IP per row).
-6. Compare against **Suricata** (rule-based) on the same traffic.
-7. Offline comparison: run the **real Java CICFlowMeter** on our saved pcaps and compare its features with NFStream's.
+5. Offline comparison: run the **real Java CICFlowMeter** on our saved pcaps and compare its features with NFStream's.
 
 ---
 
 ## 18. Rebuilding the lab from scratch
 
-> You only need this if you want to **capture new traffic**. For the ML/DL methodologies, just use `all_flows.csv` (START-HERE section C) — no VMs required.
+> You only need this if you want to **capture new traffic**. For the ML/DL methodologies, just use `all_flows_v4.csv` (START-HERE section C) — no VMs required.
 
 > **VirtualBox or VMware** both work; the guest is **Linux Mint 22.2**. The steps below show VirtualBox. On **VMware**: create/clone the two VMs and put their second adapter on the same **host-only / LAN-segment** network (the equivalent of VirtualBox's Internal Network `labnet`); SSH straight to each VM's IP instead of using port-forwards.
 
@@ -519,20 +614,23 @@ chmod +x ~/run_round.sh ~/run_normal.sh ~/innocent.sh   # copy these scripts fir
 
 ## 19. Where everything is
 
+> All paths are **relative to this repository's root** (the folder that holds this README).
+
 | What | Location |
 |---|---|
-| This README (single source of truth) | `AISD_Project/README.md` |
-| v2 design + verified results | `AISD_Project/docs/PIPELINE_V2.md` |
-| Review remarks | `AISD_Project/docs/TEAMMATE_CLAUDE_PROMPT.md` |
-| Original synopsis + sir's literature-survey doc | `AISD_Project/docs/` |
-| IDS research papers (PDFs + grouped MD + analysis) | `AISD_Project/research_md/` (`GROUPING_ANALYSIS.md`, `source_pdfs/`) |
-| v2 code, tests, results, models, data | `AISD_Project/cybersentinel_code/v2/` |
-| Full dataset (10,676 flows) | `AISD_Project/cybersentinel_code/v2/data/flows/all_flows.csv` (+ per-round `round3..6.csv`) |
-| v1 code backups | `AISD_Project/cybersentinel_code/` |
-| v2 architecture image | `AISD_Project/presentation/pipeline_v2.png` |
-| v2 demo runbook | `AISD_Project/presentation/DEMO_COMMANDS_V2.md` |
-| Slides, script, labs, SRS (first review) | `AISD_Project/presentation/` |
-| Sample live capture | `AISD_Project/data/labnet.pcap` |
-| Session log (full history) | `Claude_sessions.md` (AISD folder root) |
+| **Complete context hand-off (start here)** | `docs/PROJECT_BIBLE.md` |
+| **Honest narrative (fake-100% → fixes → v5)** | `docs/HONEST_REPORT.md` |
+| This README | `README.md` |
+| v2 design | `docs/PIPELINE_V2.md` |
+| Review remarks | `docs/TEAMMATE_CLAUDE_PROMPT.md` |
+| Original synopsis + literature-survey doc | `docs/` |
+| IDS research papers (grouped MD + analysis) | `research_md/` (`GROUPING_ANALYSIS.md`) |
+| Code, tests, results, models, data | `cybersentinel_code/v2/` |
+| **Dataset of record (37,388 flows, 7 classes)** | `cybersentinel_code/v2/data/flows/all_flows_v4.csv` (+ v3/clean/per-round CSVs and the `real_benign_*` captures) |
+| Honest results | `cybersentinel_code/v2/results/rules_vs_ml.csv`, `shared_eval.json`, `unseen_eval.*` |
+| Shipped v5 model | `cybersentinel_code/v2/models/best_xgb.json` + `best_meta.json` |
+| v1 code backups | `cybersentinel_code/` |
+| Architecture image, demo runbook, slides/SRS | `presentation/` (`pipeline_v2.png`, `DEMO_COMMANDS_V2.md`) |
+| Sample live capture | `data/labnet.pcap` |
 | Running project + data | Inside the victim VM: `~/cybersentinel/` and `~/cybersentinel/v2/` |
 | VM files | `D:\Linux_mint\LINUXMINT-OS\`, `D:\Linux_mint\Attacker\` |
